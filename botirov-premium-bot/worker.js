@@ -33,13 +33,18 @@ function joinKeys(list) {
   rows.push([Object.assign(btn('✅ Tekshirish','check'), { style: 'success' })]);
   return kb(rows);
 }
-const menu = (env, id) => send(env, id, '🌟 <b>𝗕𝗢𝗧𝗜𝗥𝗢𝗩 𝗣𝗥𝗘𝗠𝗜𝗨𝗠</b> 🌟\n\n👋 <b>Xush kelibsiz, aziz do\'stim!</b>\n\n🤝 Do\'stlaringizni taklif qiling\n🎡 Har kuni omadingizni sinang\n🎁 Ball yig\'ib, <b>Telegram Premium</b> oling!\n\n🚀 <i>Har bir do\'st sizni maqsadga yaqinlashtiradi!</i>\n\n👇 <b>Kerakli bo\'limni tanlang:</b>', kb([
+async function menu(env, id) {
+  const old = await q(env, 'SELECT last_menu FROM users WHERE id=?', id).first();
+  if (old && old.last_menu) await tg(env, 'deleteMessage', { chat_id: id, message_id: old.last_menu });
+  const sent = await send(env, id, '🌟 <b>𝗕𝗢𝗧𝗜𝗥𝗢𝗩 𝗣𝗥𝗘𝗠𝗜𝗨𝗠</b> 🌟\n\n👋 <b>Xush kelibsiz, aziz do\'stim!</b>\n\n🤝 Do\'stlaringizni taklif qiling\n🎡 Har kuni omadingizni sinang\n🎁 Ball yig\'ib, <b>Telegram Premium</b> oling!\n\n🚀 <i>Har bir do\'st sizni maqsadga yaqinlashtiradi!</i>\n\n👇 <b>Kerakli bo\'limni tanlang:</b>', kb([
   [Object.assign(btn('🏆 TOP foydalanuvchilar','top'), { style: 'primary' })],
   [Object.assign(btn('⭐️ Premium olish','premium'), { style: 'success' })],
   [Object.assign(btn('🤝 Do\'st taklif qilish','invite'), { style: 'primary' }), Object.assign(btn('🎡 Baraban','spin'), { style: 'danger' })],
   [Object.assign(btn('👤 Mening hisobim','me'), { style: 'success' })],
   [btn('📖 Qo\'llanma','help'), btn('💬 Administrator','adm_info')]
 ]));
+  if (sent.ok) await q(env, 'UPDATE users SET last_menu=? WHERE id=?', sent.result.message_id, id).run();
+}
 
 async function celebrate(env, uid) {
   const limit = Number(await setting(env, 'limit'));
@@ -246,8 +251,10 @@ async function handle(env, up) {
     await tg(env, 'answerCallbackQuery', { callback_query_id: c.id });
     const id = c.from.id;
     if (!(await getUser(env, id))) return send(env, id, '/start bosing.');
-    if (c.data.startsWith('a:')) { if (id === await adminId(env)) return adminAction(env, id, c.data.split(':')); return; }
-    return action(env, id, c.data);
+    if (c.data.startsWith('a:')) { if (id === await adminId(env)) await adminAction(env, id, c.data.split(':')); }
+    else await action(env, id, c.data);
+    if (c.message) await tg(env, 'deleteMessage', { chat_id: c.message.chat.id, message_id: c.message.message_id });
+    return;
   }
   const m = up.message;
   if (!m || m.chat.type !== 'private') return;
@@ -271,6 +278,7 @@ async function handle(env, up) {
     if (!r.meta.changes) return send(env, id, '❌ Bu raqam boshqa hisobda ishlatilgan.');
     await send(env, id, '✅ Raqamingiz qabul qilindi!', { reply_markup: { remove_keyboard: true } });
   }
+  if (text.startsWith('/start')) await tg(env, 'deleteMessage', { chat_id: id, message_id: m.message_id });
   if (await gate(env, id)) return menu(env, id);
 }
 
