@@ -41,16 +41,27 @@ const menu = (env, id) => send(env, id, '🌟 <b>𝗕𝗢𝗧𝗜𝗥𝗢𝗩 �
   [btn('📖 Qo\'llanma','help'), btn('💬 Administrator','adm_info')]
 ]));
 
+async function celebrate(env, uid) {
+  const limit = Number(await setting(env, 'limit'));
+  await q(env, 'UPDATE users SET notified=0 WHERE id=? AND balance<?', uid, limit).run();
+  const r = await q(env, 'UPDATE users SET notified=1 WHERE id=? AND notified=0 AND is_out=0 AND balance>=?', uid, limit).run();
+  if (!r.meta.changes) return;
+  const u = await getUser(env, uid);
+  await send(env, uid, '🎉🎊 <b>𝗧𝗔𝗕𝗥𝗜𝗞𝗟𝗔𝗬𝗠𝗜𝗭, ' + esc(u.name) + '!</b> 🎊🎉\n\n🏆 <b>Siz ' + limit + ' ball yig\'dingiz!</b>\n\n👏 Bu ajoyib natija. Sabringiz, harakatingiz va do\'stlaringizni taklif qilganingiz uchun <b>katta rahmat!</b> 🙏💙\n\n🎁 Endi siz <b>1 oylik Telegram Premium</b> olishingiz mumkin ⭐️\n\n👇 Quyidagi tugmani bosing, so\'rovingiz adminga yuboriladi.', kb([[Object.assign(btn('📨 Adminga xabar yuborish','premium'), { style: 'success' })]]));
+}
+
 async function restore(env, u) {
   const r = await q(env, 'UPDATE users SET is_out=0, balance=balance+penalty WHERE id=? AND is_out=1', u.id).run();
   if (!r.meta.changes) return;
   if (u.penalty) await q(env, 'UPDATE users SET penalty=0 WHERE id=?', u.id).run();
   await send(env, u.id, '✅ Qaytganingiz uchun rahmat! Ayirilgan ball qaytarildi.');
+  await celebrate(env, u.id);
   if (u.ref_state === 2) {
     const x = await q(env, 'UPDATE users SET ref_state=1 WHERE id=? AND ref_state=2', u.id).run();
     if (x.meta.changes) {
       await q(env, 'UPDATE users SET balance=balance+? WHERE id=?', u.ref_amount, u.ref_by).run();
       await send(env, u.ref_by, '✅ Do\'stingiz ' + esc(u.name) + ' qaytdi, ' + u.ref_amount + ' ball qaytarildi.');
+      await celebrate(env, u.ref_by);
     }
   }
 }
@@ -88,6 +99,7 @@ async function gate(env, id) {
     if (r.meta.changes) {
       await q(env, 'UPDATE users SET balance=balance+? WHERE id=?', bonus, u.ref_by).run();
       await send(env, u.ref_by, '🎉 Do\'stingiz ' + esc(u.name) + ' qo\'shildi! Sizga ' + bonus + ' ball berildi.');
+      await celebrate(env, u.ref_by);
     }
   }
   return true;
@@ -193,7 +205,8 @@ async function action(env, id, data) {
     const vals = (await setting(env, 'baraban')).split(',').map(Number);
     const win = vals[crypto.getRandomValues(new Uint32Array(1))[0] % vals.length];
     await q(env, 'UPDATE users SET balance=balance+? WHERE id=?', win, id).run();
-    return send(env, id, '🎡 <b>𝗕𝗔𝗥𝗔𝗕𝗔𝗡</b>\n\n🎉 <b>Tabriklaymiz!</b>\n\n💰 <b>Yutuq:</b> +' + win + ' ball\n⭐️ <b>Jami:</b> ' + (u.balance + win) + ' ball\n\n🗓 Keyingi aylantirish: ertaga', kb([back]));
+    await send(env, id, '🎡 <b>𝗕𝗔𝗥𝗔𝗕𝗔𝗡</b>\n\n🎉 <b>Tabriklaymiz!</b>\n\n💰 <b>Yutuq:</b> +' + win + ' ball\n⭐️ <b>Jami:</b> ' + (u.balance + win) + ' ball\n\n🗓 Keyingi aylantirish: ertaga', kb([back]));
+    return celebrate(env, id);
   }
   if (data === 'top') {
     const list = (await q(env, 'SELECT id,name,balance FROM users WHERE phone IS NOT NULL ORDER BY balance DESC LIMIT 10').all()).results;
@@ -212,7 +225,8 @@ async function action(env, id, data) {
     if (!ins.meta.changes) return q(env, 'UPDATE users SET balance=balance+? WHERE id=?', limit, id).run();
     const admin = await adminId(env);
     if (admin) await showRequest(env, admin, { id: ins.meta.last_row_id, user_id: id, amount: limit });
-    return send(env, id, '✅ So\'rovingiz qabul qilindi. Administrator tekshirib, javob beradi. Sabringiz uchun rahmat 🌷', kb([back]));
+    await q(env, 'UPDATE users SET notified=0 WHERE id=?', id).run();
+    return send(env, id, '💙 <b>𝗞𝗔𝗧𝗧𝗔 𝗥𝗔𝗛𝗠𝗔𝗧!</b> 💙\n\n✅ So\'rovingiz qabul qilindi.\n\n👨‍💼 <b>Adminimiz siz bilan bog\'lanadi</b>, hisobingizni tekshirib, <b>1 oylik Telegram Premium</b> sovg\'a qiladi 🎁⭐️\n\n🤗 Bizga ishonch bildirganingiz uchun tashakkur!\n\n🚀 <b>To\'xtab qolmang!</b> Do\'stlaringizni yana taklif qiling, ball yig\'ing va keyingi Premium\'ni ham qo\'lga kiriting 🔥', kb([[Object.assign(btn('🤝 Yana do\'st taklif qilish','invite'), { style: 'primary' })], back]));
   }
 }
 
