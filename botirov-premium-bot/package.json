@@ -1,0 +1,9 @@
+{
+  "name": "botirov-premium-bot",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "deploy": "npx wrangler deploy",
+    "db": "npx wrangler d1 execute botirov-premium-db --remote --file=schema.sql"
+  }
+}

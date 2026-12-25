@@ -1,0 +1,8 @@
+CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, name TEXT, phone TEXT UNIQUE, agreed INTEGER DEFAULT 0, balance INTEGER DEFAULT 0, ref_by INTEGER, ref_state INTEGER DEFAULT 0, ref_amount INTEGER DEFAULT 0, is_out INTEGER DEFAULT 0, penalty INTEGER DEFAULT 0, last_spin TEXT DEFAULT '', state TEXT DEFAULT '');
+CREATE TABLE IF NOT EXISTS channels(chat_id TEXT PRIMARY KEY, title TEXT, link TEXT);
+CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY, v TEXT);
+CREATE TABLE IF NOT EXISTS requests(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, amount INTEGER, status TEXT DEFAULT 'new');
+CREATE UNIQUE INDEX IF NOT EXISTS one_open ON requests(user_id) WHERE status='new';
+CREATE INDEX IF NOT EXISTS by_balance ON users(balance);
+CREATE INDEX IF NOT EXISTS by_ref ON users(ref_by);
+INSERT OR IGNORE INTO settings VALUES('referal','100'),('limit','5000'),('jarima','100'),('baraban','10,20,30,50,100,20');

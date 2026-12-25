@@ -1,0 +1,11 @@
+name = "botirov-premium-bot"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+[vars]
+ADMIN_USERNAME = "abdumannopovvv01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "botirov-premium-db"
+database_id = "2be54d1e-0826-426d-8787-d188935af319"
