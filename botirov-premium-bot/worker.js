@@ -33,7 +33,7 @@ function joinKeys(list) {
   rows.push([Object.assign(btn('✅ Tekshirish','check'), { style: 'success' })]);
   return kb(rows);
 }
-const menu = (env, id) => send(env, id, '✨ <b>Xush kelibsiz!</b> Kerakli bo\'limni tanlang 👇', kb([
+const menu = (env, id) => send(env, id, '🌟 <b>𝗕𝗢𝗧𝗜𝗥𝗢𝗩 𝗣𝗥𝗘𝗠𝗜𝗨𝗠</b> 🌟\n\n👋 <b>Xush kelibsiz, aziz do\'stim!</b>\n\n🤝 Do\'stlaringizni taklif qiling\n🎡 Har kuni omadingizni sinang\n🎁 Ball yig\'ib, <b>Telegram Premium</b> oling!\n\n🚀 <i>Har bir do\'st sizni maqsadga yaqinlashtiradi!</i>\n\n👇 <b>Kerakli bo\'limni tanlang:</b>', kb([
   [Object.assign(btn('🏆 TOP foydalanuvchilar','top'), { style: 'primary' })],
   [Object.assign(btn('⭐️ Premium olish','premium'), { style: 'success' })],
   [Object.assign(btn('🤝 Do\'st taklif qilish','invite'), { style: 'primary' }), Object.assign(btn('🎡 Baraban','spin'), { style: 'danger' })],
