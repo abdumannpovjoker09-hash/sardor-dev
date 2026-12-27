@@ -22,6 +22,8 @@ logging.basicConfig(
     format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     level=logging.INFO,
 )
+# httpx logs every request URL, which contains the bot token. Keep it out of logs.
+logging.getLogger("httpx").setLevel(logging.WARNING)
 log = logging.getLogger("videobot")
 
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "").strip()
@@ -104,8 +106,10 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
         await status.delete()
     except Exception as exc:  # noqa: BLE001
         log.exception("download failed for %s", url)
+        reason = str(exc).replace("\n", " ")[:200]
         await status.edit_text(
-            f"❌ Yuklab bo'lmadi. Havola ochiq ekanini tekshiring.\n({type(exc).__name__})"
+            "❌ Yuklab bo'lmadi. Havola ochiq ekanini tekshiring.\n"
+            f"Sabab: {type(exc).__name__}: {reason}"
         )
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
