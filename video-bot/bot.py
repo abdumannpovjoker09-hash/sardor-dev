@@ -187,11 +187,16 @@ async def gemini_generate(parts: list[dict]) -> str:
         candidates = [GEMINI_MODEL] if GEMINI_MODEL else await gemini_candidates(client)
         errors = []
         for model in candidates[:6]:
-            resp = await client.post(
-                f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-                headers={"x-goog-api-key": GEMINI_API_KEY, "Content-Type": "application/json"},
-                json=body,
-            )
+            try:
+                resp = await client.post(
+                    f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                    headers={"x-goog-api-key": GEMINI_API_KEY, "Content-Type": "application/json"},
+                    json=body,
+                )
+            except httpx.TimeoutException:
+                # This model did not answer in time: try the next one.
+                errors.append(f"{model} timeout")
+                continue
             if resp.status_code in (404, 429, 500, 503):
                 errors.append(f"{model} {resp.status_code}")
                 continue
@@ -243,11 +248,16 @@ async def transcribe_gemini(path: str) -> str:
         errors = []
         data = None
         for model in candidates[:6]:
-            resp = await client.post(
-                f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-                headers={"x-goog-api-key": GEMINI_API_KEY, "Content-Type": "application/json"},
-                json=body,
-            )
+            try:
+                resp = await client.post(
+                    f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                    headers={"x-goog-api-key": GEMINI_API_KEY, "Content-Type": "application/json"},
+                    json=body,
+                )
+            except httpx.TimeoutException:
+                # This model did not answer in time: try the next one.
+                errors.append(f"{model} timeout")
+                continue
             if resp.status_code in (404, 429, 500, 503):
                 # Not available for this key, or its free quota for this model is used up.
                 errors.append(f"{model} {resp.status_code}")
