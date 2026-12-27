@@ -83,6 +83,8 @@ def download(url: str, outdir: str, audio_only: bool = False) -> tuple[str, str]
             "quiet": True,
             "no_warnings": True,
             "restrictfilenames": True,
+            # Other YouTube app clients often work when the default web client is refused.
+            "extractor_args": {"youtube": {"player_client": ["android", "ios", "web_safari"]}},
         }
         wanted_ext = ".mp3"
     else:
@@ -99,6 +101,8 @@ def download(url: str, outdir: str, audio_only: bool = False) -> tuple[str, str]
             "quiet": True,
             "no_warnings": True,
             "restrictfilenames": True,
+            # Other YouTube app clients often work when the default web client is refused.
+            "extractor_args": {"youtube": {"player_client": ["android", "ios", "web_safari"]}},
         }
         wanted_ext = ".mp4"
 
