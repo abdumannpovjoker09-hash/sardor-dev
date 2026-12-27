@@ -1,4 +1,7 @@
 python-telegram-bot==21.6
 yt-dlp
+# Rebuild stamp: changing this line forces a fresh install of the latest yt-dlp.
+# YouTube changes often; an old yt-dlp fails with "This video is not available".
+# stamp: 2026-12-27-b
 shazamio
 httpx
