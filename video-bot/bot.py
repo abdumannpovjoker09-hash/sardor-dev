@@ -88,10 +88,12 @@ def download(url: str, outdir: str, audio_only: bool = False) -> tuple[str, str]
     else:
         opts = {
             "outtmpl": os.path.join(outdir, "%(id)s.%(ext)s"),
+            # A single ready mp4 first: no merge step, so it is much faster.
             "format": (
-                "bv*[ext=mp4][height<=720]+ba[ext=m4a]/"
-                "b[ext=mp4][height<=720]/b[height<=720]/b"
+                "b[ext=mp4][height<=720]/"
+                "bv*[ext=mp4][height<=720]+ba[ext=m4a]/b[height<=720]/b"
             ),
+            "concurrent_fragment_downloads": 8,
             "merge_output_format": "mp4",
             "noplaylist": True,
             "quiet": True,
