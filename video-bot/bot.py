@@ -238,7 +238,7 @@ async def transcribe_gemini(path: str) -> str:
             }
         ]
     }
-    async with httpx.AsyncClient(timeout=300) as client:
+    async with httpx.AsyncClient(timeout=httpx.Timeout(300, read=120)) as client:
         candidates = [GEMINI_MODEL] if GEMINI_MODEL else await gemini_candidates(client)
         errors = []
         data = None
