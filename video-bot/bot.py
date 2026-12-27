@@ -408,7 +408,16 @@ def main() -> None:
         log.error("BOT_TOKEN o'rnatilmagan. Railway Variables ichida BOT_TOKEN ni o'zgartiring.")
         sys.exit(1)
 
-    app = Application.builder().token(BOT_TOKEN).build()
+    # Videos and audio take a while to upload; the default Telegram timeouts are too short.
+    app = (
+        Application.builder()
+        .token(BOT_TOKEN)
+        .connect_timeout(30)
+        .read_timeout(120)
+        .write_timeout(300)
+        .media_write_timeout(600)
+        .build()
+    )
     app.add_handler(CommandHandler(["start", "menu"], start))
     app.add_handler(CallbackQueryHandler(on_action, pattern=r"^(music|text|audio|translate):"))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_message))
