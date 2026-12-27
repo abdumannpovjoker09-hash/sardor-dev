@@ -5,12 +5,13 @@ import re
 import shutil
 import sys
 import tempfile
+import uuid
 from urllib.parse import urlparse
 
 import httpx
 import yt_dlp
 from shazamio import Shazam
-from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Message, Update
 from telegram.constants import ChatAction, ParseMode
 from telegram.ext import (
     Application,
@@ -33,28 +34,28 @@ BOT_TOKEN = os.environ.get("BOT_TOKEN", "").strip()
 OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY", "").strip()  # for "Matnga aylantirish"
 MAX_BYTES = 49 * 1024 * 1024  # Telegram bot upload limit is 50 MB
 WHISPER_MAX_BYTES = 25 * 1024 * 1024  # OpenAI transcription upload limit
+MAX_STORED_SOURCES = 1000
 URL_RE = re.compile(r"https?://\S+", re.IGNORECASE)
 ALLOWED_HOSTS = ("youtube.com", "youtu.be", "instagram.com", "instagr.am")
 
-MENU_TEXT = (
-    "<b>🎬 Video yuklovchi bot</b>\n\n"
-    "YouTube yoki Instagram havolasini yuboring, men videoni yuklab beraman.\n\n"
-    "Quyidagi amallardan birini tanlasangiz, <i>keyingi</i> havolada shu amal bajariladi:"
+WELCOME_TEXT = (
+    "🎬 <b>Assalomu alaykum!</b>\n\n"
+    "Men YouTube va Instagram videolarini yuklab beruvchi botman.\n\n"
+    "📌 <b>Qanday ishlaydi?</b>\n"
+    "1. YouTube yoki Instagram havolasini yuboring\n"
+    "2. Videoni bir zumda olasiz\n"
+    "3. Video ostidagi tugmalar orqali musiqasini toping, "
+    "matnga aylantiring yoki ovozini ajrating\n\n"
+    "Havolani yuboring 👇"
 )
 
-MODE_PROMPTS = {
-    "music": "🎵 Havolani yuboring, videodagi musiqani topib beraman.",
-    "text": "📝 Havolani yuboring, videodagi nutqni matnga aylantirib beraman.",
-    "audio": "🔊 Havolani yuboring, videoning ovozini MP3 qilib yuboraman.",
-}
 
-
-def menu_markup() -> InlineKeyboardMarkup:
+def action_markup(key: str) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         [
-            [InlineKeyboardButton("🎵  Musiqani topish", callback_data="mode:music")],
-            [InlineKeyboardButton("📝  Matnga aylantirish", callback_data="mode:text")],
-            [InlineKeyboardButton("🔊  Ovozini ajratish", callback_data="mode:audio")],
+            [InlineKeyboardButton("🎵  Musiqani topish", callback_data=f"music:{key}")],
+            [InlineKeyboardButton("📝  Matnga aylantirish", callback_data=f"text:{key}")],
+            [InlineKeyboardButton("🔊  Ovozini ajratish", callback_data=f"audio:{key}")],
         ]
     )
 
@@ -137,23 +138,27 @@ async def transcribe(path: str) -> str:
         return resp.json().get("text", "").strip()
 
 
-async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    context.user_data.pop("mode", None)
-    await update.message.reply_text(
-        MENU_TEXT,
-        parse_mode=ParseMode.HTML,
-        reply_markup=menu_markup(),
+def remember_source(context: ContextTypes.DEFAULT_TYPE, url: str) -> str:
+    """Store the video's link under a short key so the buttons can find it later."""
+    sources = context.bot_data.setdefault("sources", {})
+    key = uuid.uuid4().hex[:12]
+    sources[key] = url
+    while len(sources) > MAX_STORED_SOURCES:
+        sources.pop(next(iter(sources)))
+    return key
+
+
+async def report_error(status: Message, exc: Exception, url: str, mode: str) -> None:
+    log.exception("%s failed for %s", mode, url)
+    reason = str(exc).replace("\n", " ")[:200]
+    await status.edit_text(
+        "❌ Bajarib bo'lmadi. Havola ochiq ekanini tekshiring.\n"
+        f"Sabab: {type(exc).__name__}: {reason}"
     )
 
 
-async def on_menu_button(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    query = update.callback_query
-    await query.answer()
-    mode = query.data.split(":", 1)[1]
-    if mode not in MODE_PROMPTS:
-        return
-    context.user_data["mode"] = mode
-    await query.message.reply_text(MODE_PROMPTS[mode])
+async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    await update.message.reply_text(WELCOME_TEXT, parse_mode=ParseMode.HTML)
 
 
 async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -164,30 +169,49 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
         )
         return
 
-    mode = context.user_data.pop("mode", "video")
-    status = await update.message.reply_text("⏳ Ishlanmoqda...")
+    status = await update.message.reply_text("⏳ Yuklanmoqda...")
     tmp = tempfile.mkdtemp(prefix="vid_")
     try:
-        if mode == "video":
-            await context.bot.send_chat_action(
-                update.effective_chat.id, ChatAction.UPLOAD_VIDEO
+        await context.bot.send_chat_action(
+            update.effective_chat.id, ChatAction.UPLOAD_VIDEO
+        )
+        path, title = await asyncio.to_thread(download, url, tmp)
+        if os.path.getsize(path) > MAX_BYTES:
+            await status.edit_text(
+                "❌ Video 50 MB dan katta, Telegram orqali yuborib bo'lmaydi."
             )
-            path, title = await asyncio.to_thread(download, url, tmp)
-            if os.path.getsize(path) > MAX_BYTES:
-                await status.edit_text(
-                    "❌ Video 50 MB dan katta, Telegram orqali yuborib bo'lmaydi."
-                )
-                return
-            with open(path, "rb") as f:
-                await update.message.reply_video(
-                    video=f,
-                    caption=(title[:1000] or None),
-                    supports_streaming=True,
-                )
-            await status.delete()
             return
 
-        # Audio-based modes: download only the audio track.
+        key = remember_source(context, url)
+        with open(path, "rb") as f:
+            await update.message.reply_video(
+                video=f,
+                caption=(title[:1000] or None),
+                supports_streaming=True,
+                reply_markup=action_markup(key),
+            )
+        await status.delete()
+    except Exception as exc:  # noqa: BLE001
+        await report_error(status, exc, url, "video")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+async def on_action(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    query = update.callback_query
+    await query.answer()
+    mode, _, key = query.data.partition(":")
+    url = context.bot_data.get("sources", {}).get(key)
+    if mode not in ("music", "text", "audio") or not url:
+        await query.message.reply_text(
+            "⚠️ Bu tugma eskirgan. Videoni qayta yuboring."
+        )
+        return
+
+    message = query.message  # the video message the buttons are attached to
+    status = await message.reply_text("⏳ Ishlanmoqda...")
+    tmp = tempfile.mkdtemp(prefix="aud_")
+    try:
         path, title = await asyncio.to_thread(download, url, tmp, True)
 
         if mode == "audio":
@@ -195,36 +219,30 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
                 await status.edit_text("❌ Ovoz fayli 50 MB dan katta.")
                 return
             with open(path, "rb") as f:
-                await update.message.reply_audio(
-                    audio=f,
-                    title=(title[:200] or None),
-                )
+                await message.reply_audio(audio=f, title=(title[:200] or None))
             await status.delete()
 
         elif mode == "music":
             result = await recognize_music(path)
             await status.delete()
             if result:
-                await update.message.reply_text(f"🎵 Topildi: <b>{result}</b>", parse_mode=ParseMode.HTML)
+                await message.reply_text(
+                    f"🎵 Topildi: <b>{result}</b>", parse_mode=ParseMode.HTML
+                )
             else:
-                await update.message.reply_text("😕 Videodagi musiqa aniqlanmadi.")
+                await message.reply_text("😕 Videodagi musiqa aniqlanmadi.")
 
         elif mode == "text":
             text = await transcribe(path)
             await status.delete()
             if not text:
-                await update.message.reply_text("😕 Videoda nutq topilmadi.")
+                await message.reply_text("😕 Videoda nutq topilmadi.")
             else:
                 for i in range(0, len(text), 4000):
-                    await update.message.reply_text(text[i : i + 4000])
+                    await message.reply_text(text[i : i + 4000])
 
     except Exception as exc:  # noqa: BLE001
-        log.exception("%s failed for %s", mode, url)
-        reason = str(exc).replace("\n", " ")[:200]
-        await status.edit_text(
-            "❌ Bajarib bo'lmadi. Havola ochiq ekanini tekshiring.\n"
-            f"Sabab: {type(exc).__name__}: {reason}"
-        )
+        await report_error(status, exc, url, mode)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
@@ -236,7 +254,7 @@ def main() -> None:
 
     app = Application.builder().token(BOT_TOKEN).build()
     app.add_handler(CommandHandler(["start", "menu"], start))
-    app.add_handler(CallbackQueryHandler(on_menu_button, pattern=r"^mode:"))
+    app.add_handler(CallbackQueryHandler(on_action, pattern=r"^(music|text|audio):"))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_message))
     log.info("Bot ishga tushdi")
     app.run_polling(drop_pending_updates=True)
