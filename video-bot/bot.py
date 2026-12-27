@@ -231,6 +231,13 @@ async def on_action(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
                 )
             else:
                 await message.reply_text("😕 Videodagi musiqa aniqlanmadi.")
+            # Always send the track itself, so the user gets the music file too.
+            if os.path.getsize(path) <= MAX_BYTES:
+                with open(path, "rb") as f:
+                    await message.reply_audio(
+                        audio=f,
+                        title=(result or title or "Musiqa")[:200],
+                    )
 
         elif mode == "text":
             text = await transcribe(path)
