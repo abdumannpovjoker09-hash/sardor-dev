@@ -36,6 +36,7 @@ OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY", "").strip()  # for "Matnga ayl
 MAX_BYTES = 49 * 1024 * 1024  # Telegram bot upload limit is 50 MB
 WHISPER_MAX_BYTES = 25 * 1024 * 1024  # OpenAI transcription upload limit
 MAX_STORED_SOURCES = 1000
+YT_COOKIE_FILE = "/tmp/yt_cookies.txt"
 URL_RE = re.compile(r"https?://\S+", re.IGNORECASE)
 ALLOWED_HOSTS = ("youtube.com", "youtu.be", "instagram.com", "instagr.am")
 
@@ -106,6 +107,8 @@ def download(url: str, outdir: str, audio_only: bool = False) -> tuple[str, str]
         }
         wanted_ext = ".mp4"
 
+    if os.path.exists(YT_COOKIE_FILE):
+        opts["cookiefile"] = YT_COOKIE_FILE  # logged-in YouTube cookies, if provided
     with yt_dlp.YoutubeDL(opts) as ydl:
         info = ydl.extract_info(url, download=True)
         title = info.get("title") or ""
@@ -423,6 +426,13 @@ def main() -> None:
     if not BOT_TOKEN or BOT_TOKEN == "CHANGE_ME":
         log.error("BOT_TOKEN o'rnatilmagan. Railway Variables ichida BOT_TOKEN ni o'zgartiring.")
         sys.exit(1)
+
+    # YouTube may ask the server to prove it is not a bot. Cookies from a logged-in
+    # browser (Netscape format) in the YT_COOKIES variable fix that.
+    if os.environ.get("YT_COOKIES", "").strip():
+        with open(YT_COOKIE_FILE, "w", encoding="utf-8") as f:
+            f.write(os.environ["YT_COOKIES"].replace("\\n", "\n").strip() + "\n")
+        log.info("YouTube cookies yuklandi")
 
     # Videos and audio take a while to upload; the default Telegram timeouts are too short.
     app = (
