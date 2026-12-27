@@ -164,9 +164,10 @@ async def transcribe_gemini(path: str) -> str:
                 json=body,
             )
             if resp.status_code == 404:
-                last_error = f"{model} topilmadi"
+                last_error = f"{model}: {resp.text[:300]}"
                 continue
-            resp.raise_for_status()
+            if resp.status_code >= 400:
+                raise RuntimeError(f"Gemini {resp.status_code}: {resp.text[:300]}")
             data = resp.json()
             break
     if data is None:
