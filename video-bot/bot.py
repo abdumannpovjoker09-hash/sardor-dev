@@ -160,6 +160,67 @@ async def gemini_candidates(client: httpx.AsyncClient) -> list[str]:
     return stable + unstable
 
 
+def remember_text(context: ContextTypes.DEFAULT_TYPE, text: str) -> str:
+    """Store a transcript under a short key so the translate button can find it."""
+    texts = context.bot_data.setdefault("texts", {})
+    key = uuid.uuid4().hex[:12]
+    texts[key] = text
+    while len(texts) > MAX_STORED_SOURCES:
+        texts.pop(next(iter(texts)))
+    return key
+
+
+def translate_markup(key: str) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        [[InlineKeyboardButton("🌐  O'zbek tiliga tarjima qilish", callback_data=f"translate:{key}")]]
+    )
+
+
+async def gemini_generate(parts: list[dict]) -> str:
+    """Send parts to Gemini and return the text answer, trying usable models in order."""
+    if not GEMINI_API_KEY:
+        raise RuntimeError("GEMINI_API_KEY kerak")
+    body = {"contents": [{"parts": parts}]}
+    async with httpx.AsyncClient(timeout=300) as client:
+        candidates = [GEMINI_MODEL] if GEMINI_MODEL else await gemini_candidates(client)
+        errors = []
+        for model in candidates[:6]:
+            resp = await client.post(
+                f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                headers={"x-goog-api-key": GEMINI_API_KEY, "Content-Type": "application/json"},
+                json=body,
+            )
+            if resp.status_code in (404, 429):
+                errors.append(f"{model} {resp.status_code}")
+                continue
+            if resp.status_code >= 400:
+                raise RuntimeError(f"Gemini {resp.status_code} ({model}): {resp.text[:300]}")
+            out = resp.json()["candidates"][0]["content"]["parts"]
+            return "".join(p.get("text", "") for p in out).strip()
+    raise RuntimeError("Gemini modellari ishlamadi: " + "; ".join(errors))
+
+
+async def translate_callback(query, context: ContextTypes.DEFAULT_TYPE) -> None:
+    key = query.data.partition(":")[2]
+    text = context.bot_data.get("texts", {}).get(key)
+    if not text:
+        await query.message.reply_text("⚠️ Bu matn eskirgan. Videoni qayta yuboring.")
+        return
+    status = await query.message.reply_text("⏳ Tarjima qilinmoqda...")
+    try:
+        translated = await gemini_generate(
+            [{"text": "Quyidagi matnni o'zbek tiliga tarjima qil. Faqat tarjimani qaytar.\n\n" + text}]
+        )
+        await status.delete()
+        if not translated:
+            await query.message.reply_text("😕 Tarjima natijasi bo'sh chiqdi.")
+            return
+        for i in range(0, len(translated), 4000):
+            await query.message.reply_text(translated[i : i + 4000])
+    except Exception as exc:  # noqa: BLE001
+        await report_error(status, exc, "", "translate")
+
+
 async def transcribe_gemini(path: str) -> str:
     if os.path.getsize(path) > GEMINI_MAX_BYTES:
         raise RuntimeError("audio 20 MB dan katta, matnga aylantirib bo'lmaydi")
@@ -279,6 +340,9 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
 async def on_action(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     query = update.callback_query
     await query.answer()
+    if query.data.startswith("translate:"):
+        await translate_callback(query, context)
+        return
     mode, _, key = query.data.partition(":")
     url = context.bot_data.get("sources", {}).get(key)
     if mode not in ("music", "text", "audio") or not url:
@@ -324,8 +388,14 @@ async def on_action(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
             if not text:
                 await message.reply_text("😕 Videoda nutq topilmadi.")
             else:
-                for i in range(0, len(text), 4000):
-                    await message.reply_text(text[i : i + 4000])
+                key2 = remember_text(context, text)
+                chunks = [text[i : i + 4000] for i in range(0, len(text), 4000)]
+                for n, chunk in enumerate(chunks):
+                    is_last = n == len(chunks) - 1
+                    await message.reply_text(
+                        chunk,
+                        reply_markup=translate_markup(key2) if is_last else None,
+                    )
 
     except Exception as exc:  # noqa: BLE001
         await report_error(status, exc, url, mode)
@@ -340,7 +410,7 @@ def main() -> None:
 
     app = Application.builder().token(BOT_TOKEN).build()
     app.add_handler(CommandHandler(["start", "menu"], start))
-    app.add_handler(CallbackQueryHandler(on_action, pattern=r"^(music|text|audio):"))
+    app.add_handler(CallbackQueryHandler(on_action, pattern=r"^(music|text|audio|translate):"))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_message))
     log.info("Bot ishga tushdi")
     app.run_polling(drop_pending_updates=True)
