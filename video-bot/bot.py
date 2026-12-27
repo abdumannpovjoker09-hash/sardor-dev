@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import logging
 import os
 import re
@@ -121,7 +122,48 @@ async def recognize_music(path: str) -> str | None:
     return f"{track.get('subtitle', '')} — {track.get('title', '')}".strip(" —")
 
 
+GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()  # Google AI Studio key
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash").strip()
+GEMINI_MAX_BYTES = 20 * 1024 * 1024  # inline audio limit for the Gemini API
+
+
 async def transcribe(path: str) -> str:
+    if GEMINI_API_KEY:
+        return await transcribe_gemini(path)
+    if OPENAI_API_KEY:
+        return await transcribe_openai(path)
+    raise RuntimeError("Matnga aylantirish sozlanmagan (GEMINI_API_KEY kerak)")
+
+
+async def transcribe_gemini(path: str) -> str:
+    if os.path.getsize(path) > GEMINI_MAX_BYTES:
+        raise RuntimeError("audio 20 MB dan katta, matnga aylantirib bo'lmaydi")
+    with open(path, "rb") as f:
+        audio_b64 = base64.b64encode(f.read()).decode("ascii")
+    body = {
+        "contents": [
+            {
+                "parts": [
+                    {"text": "Bu audiodagi nutqni so'zma-so'z matnga aylantir. Faqat matnni qaytar."},
+                    {"inline_data": {"mime_type": "audio/mpeg", "data": audio_b64}},
+                ]
+            }
+        ]
+    }
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent"
+    async with httpx.AsyncClient(timeout=300) as client:
+        resp = await client.post(
+            url,
+            headers={"x-goog-api-key": GEMINI_API_KEY, "Content-Type": "application/json"},
+            json=body,
+        )
+        resp.raise_for_status()
+        data = resp.json()
+    parts = data["candidates"][0]["content"]["parts"]
+    return "".join(p.get("text", "") for p in parts).strip()
+
+
+async def transcribe_openai(path: str) -> str:
     if not OPENAI_API_KEY:
         raise RuntimeError("Matnga aylantirish sozlanmagan (OPENAI_API_KEY kerak)")
     if os.path.getsize(path) > WHISPER_MAX_BYTES:
