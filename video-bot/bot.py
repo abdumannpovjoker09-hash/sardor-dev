@@ -124,6 +124,7 @@ async def recognize_music(path: str) -> str | None:
 
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()  # Google AI Studio key
 GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash").strip()
+GEMINI_FALLBACK_MODELS = ["gemini-2.0-flash", "gemini-1.5-flash"]
 GEMINI_MAX_BYTES = 20 * 1024 * 1024  # inline audio limit for the Gemini API
 
 
@@ -150,15 +151,26 @@ async def transcribe_gemini(path: str) -> str:
             }
         ]
     }
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent"
+    # Try the configured model first, then fall back if this key lacks that model.
+    models = [GEMINI_MODEL] + [m for m in GEMINI_FALLBACK_MODELS if m != GEMINI_MODEL]
+    data = None
+    last_error = None
     async with httpx.AsyncClient(timeout=300) as client:
-        resp = await client.post(
-            url,
-            headers={"x-goog-api-key": GEMINI_API_KEY, "Content-Type": "application/json"},
-            json=body,
-        )
-        resp.raise_for_status()
-        data = resp.json()
+        for model in models:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+            resp = await client.post(
+                url,
+                headers={"x-goog-api-key": GEMINI_API_KEY, "Content-Type": "application/json"},
+                json=body,
+            )
+            if resp.status_code == 404:
+                last_error = f"{model} topilmadi"
+                continue
+            resp.raise_for_status()
+            data = resp.json()
+            break
+    if data is None:
+        raise RuntimeError(f"Gemini modeli topilmadi ({last_error})")
     parts = data["candidates"][0]["content"]["parts"]
     return "".join(p.get("text", "") for p in parts).strip()
 
