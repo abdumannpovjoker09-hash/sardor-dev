@@ -123,8 +123,8 @@ async def recognize_music(path: str) -> str | None:
 
 
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()  # Google AI Studio key
-GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash").strip()
-GEMINI_FALLBACK_MODELS = ["gemini-2.0-flash", "gemini-1.5-flash"]
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "").strip()  # empty = detect automatically
+_gemini_model_cache: str | None = None
 GEMINI_MAX_BYTES = 20 * 1024 * 1024  # inline audio limit for the Gemini API
 
 
@@ -134,6 +134,32 @@ async def transcribe(path: str) -> str:
     if OPENAI_API_KEY:
         return await transcribe_openai(path)
     raise RuntimeError("Matnga aylantirish sozlanmagan (GEMINI_API_KEY kerak)")
+
+
+async def pick_gemini_model(client: httpx.AsyncClient) -> str:
+    """Ask Google which models this key can use, and pick a flash model that accepts audio."""
+    global _gemini_model_cache
+    resp = await client.get(
+        "https://generativelanguage.googleapis.com/v1beta/models",
+        headers={"x-goog-api-key": GEMINI_API_KEY},
+        params={"pageSize": 1000},
+    )
+    if resp.status_code >= 400:
+        raise RuntimeError(f"Gemini modellar ro'yxati {resp.status_code}: {resp.text[:300]}")
+    names = []
+    for m in resp.json().get("models", []):
+        name = m.get("name", "").removeprefix("models/")
+        if "generateContent" not in m.get("supportedGenerationMethods", []):
+            continue
+        if "flash" not in name or any(x in name for x in ("lite", "tts", "image", "live", "embedding")):
+            continue
+        names.append(name)
+    if not names:
+        raise RuntimeError("bu kalit uchun audio qabul qiladigan Gemini modeli topilmadi")
+    names.sort(reverse=True)  # newest version names sort first
+    _gemini_model_cache = names[0]
+    log.info("Gemini model tanlandi: %s", _gemini_model_cache)
+    return _gemini_model_cache
 
 
 async def transcribe_gemini(path: str) -> str:
@@ -151,27 +177,26 @@ async def transcribe_gemini(path: str) -> str:
             }
         ]
     }
-    # Try the configured model first, then fall back if this key lacks that model.
-    models = [GEMINI_MODEL] + [m for m in GEMINI_FALLBACK_MODELS if m != GEMINI_MODEL]
-    data = None
-    last_error = None
+    global _gemini_model_cache
     async with httpx.AsyncClient(timeout=300) as client:
-        for model in models:
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+        model = GEMINI_MODEL or _gemini_model_cache or await pick_gemini_model(client)
+        resp = await client.post(
+            f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+            headers={"x-goog-api-key": GEMINI_API_KEY, "Content-Type": "application/json"},
+            json=body,
+        )
+        if resp.status_code == 404 and not GEMINI_MODEL:
+            # The cached model went away: detect again once.
+            _gemini_model_cache = None
+            model = await pick_gemini_model(client)
             resp = await client.post(
-                url,
+                f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
                 headers={"x-goog-api-key": GEMINI_API_KEY, "Content-Type": "application/json"},
                 json=body,
             )
-            if resp.status_code == 404:
-                last_error = f"{model}: {resp.text[:300]}"
-                continue
-            if resp.status_code >= 400:
-                raise RuntimeError(f"Gemini {resp.status_code}: {resp.text[:300]}")
-            data = resp.json()
-            break
-    if data is None:
-        raise RuntimeError(f"Gemini modeli topilmadi ({last_error})")
+        if resp.status_code >= 400:
+            raise RuntimeError(f"Gemini {resp.status_code} ({model}): {resp.text[:300]}")
+        data = resp.json()
     parts = data["candidates"][0]["content"]["parts"]
     return "".join(p.get("text", "") for p in parts).strip()
 
