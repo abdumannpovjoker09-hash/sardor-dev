@@ -190,7 +190,7 @@ async def gemini_generate(parts: list[dict]) -> str:
                 headers={"x-goog-api-key": GEMINI_API_KEY, "Content-Type": "application/json"},
                 json=body,
             )
-            if resp.status_code in (404, 429):
+            if resp.status_code in (404, 429, 500, 503):
                 errors.append(f"{model} {resp.status_code}")
                 continue
             if resp.status_code >= 400:
@@ -246,7 +246,7 @@ async def transcribe_gemini(path: str) -> str:
                 headers={"x-goog-api-key": GEMINI_API_KEY, "Content-Type": "application/json"},
                 json=body,
             )
-            if resp.status_code in (404, 429):
+            if resp.status_code in (404, 429, 500, 503):
                 # Not available for this key, or its free quota for this model is used up.
                 errors.append(f"{model} {resp.status_code}")
                 continue
